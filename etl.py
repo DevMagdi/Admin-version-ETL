@@ -449,6 +449,25 @@ def quote_ident(name):
     return "[" + str(name).replace("]", "]]") + "]"
 
 
+def execute_deploy(conn, deploy):
+    """ينفّذ جمل النشر بالترتيب، وكل جملة DDL/DML في استدعاء منفصل على نفس الاتصال.
+
+    ليه منفصلين: SQL Server بيكومبايل الـbatch كله قبل ما ينفّذ، فالـALTER TABLE
+    والـUPDATE اللي بيستخدم العمود الجديد لازم يكونوا في استدعاءين (وإلا
+    Invalid column name). وكلهم على نفس الاتصال عشان #NEW_BATCH موجود.
+    """
+    conn.execute(text(deploy["reset"]))
+    conn.execute(text(deploy["scan"]))
+    conn.execute(text(deploy["add_columns"]))
+    conn.execute(text(deploy["flag_index"]))
+    conn.execute(text(deploy["flag_target"]))
+    result = conn.execute(text(deploy["insert_main"]))
+    added = result.rowcount if result.rowcount is not None and result.rowcount >= 0 else 0
+    conn.execute(text(deploy["insert_index"]))
+    conn.execute(text(deploy["cleanup"]))
+    return added
+
+
 def _type_signature(sql_type):
     """(اسم النوع, عدد الحروف أو None لـMAX) من نوع SQLAlchemy."""
     name = type(sql_type).__name__.upper()
@@ -485,12 +504,18 @@ def build_deploy_sql(table_name, cols_list_str, staging_table,
             f"INTO {temp}\n"
             f"FROM {staging_table};"
         ),
-        "flag": (
+        # ⚠️ SQL Server بيكومبايل الدفعة كلها قبل التنفيذ، فالـALTER لازم يكون في
+        # استدعاء لوحده قبل الـUPDATE اللي بيستخدم العمود الجديد (وإلا 207 Invalid column)
+        "add_columns": (
             f"ALTER TABLE {temp} ADD _SYS_IN_INDEX BIT NOT NULL DEFAULT 0, "
-            f"_SYS_IN_TARGET BIT NOT NULL DEFAULT 0;\n"
+            f"_SYS_IN_TARGET BIT NOT NULL DEFAULT 0;"
+        ),
+        "flag_index": (
             f"UPDATE B SET _SYS_IN_INDEX = 1\n"
             f"FROM {temp} AS B\n"
-            f"INNER JOIN SYS_MASTER_INDEX AS M ON M.SYS_HASH = B.SYS_HASH;\n"
+            f"INNER JOIN SYS_MASTER_INDEX AS M ON M.SYS_HASH = B.SYS_HASH;"
+        ),
+        "flag_target": (
             f"UPDATE B SET _SYS_IN_TARGET = 1\n"
             f"FROM {temp} AS B\n"
             f"INNER JOIN {table_name} AS T ON T.SYS_HASH = B.SYS_HASH;"
@@ -526,6 +551,8 @@ class ETLOrchestrator:
         self._current_sheet_key = None
         self.read_extra_sheets = READ_EXTRA_SHEETS
         self.rows_dropped = 0
+        self.failed_files = 0
+        self.rows_inserted_total = 0
         self.staging_table = None
         self._init_system_tables()
     # ---------------------------------------------------------
@@ -645,6 +672,11 @@ class ETLOrchestrator:
             self._log(f"⚠️ Could not drop staging table {table}: {e}", "WARNING")
         finally:
             self.staging_table = None
+
+    def _mark_file_failed(self, fname, error):
+        """ملف وقع: عدّه وفشّله بوضوح في اللوج (مش نسيبه يعدي كأنه نجح)."""
+        self.failed_files += 1
+        self._log(f"❌ File failed: {fname} — {error}", "ERROR")
 
     def _warn_no_valid_columns(self, fname, df_chunk):
         """ملف/شيت مفيهوش ولا عمود من الـschema: تحذير واضح + عدّاد للصفوف المترمية."""
@@ -879,11 +911,14 @@ class ETLOrchestrator:
         ])
 
         index_name = f"IDX_{self.table_name}_HASH"
-        create_sql = f"""
+        # جملتين منفصلتين: SQL Server بيكومبايل الـbatch كله، فمش بنخلط DDL ببعضه
+        create_table_sql = f"""
         IF OBJECT_ID('{self.table_name}', 'U') IS NULL
         BEGIN
             CREATE TABLE {self.table_name} ( {', '.join(cols_sql)} );
         END
+        """
+        create_index_sql = f"""
         IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = '{index_name}' AND object_id = OBJECT_ID('{self.table_name}'))
         BEGIN
             CREATE INDEX {index_name} ON {self.table_name}(SYS_HASH);
@@ -891,7 +926,8 @@ class ETLOrchestrator:
         """
 
         with self.db.engine.begin() as conn:
-            conn.execute(text(create_sql))
+            conn.execute(text(create_table_sql))
+            conn.execute(text(create_index_sql))
 
             check_sql = text(f"SELECT COUNT(*) FROM {self.table_name}")
             count = conn.execute(check_sql).scalar()
@@ -979,7 +1015,9 @@ class ETLOrchestrator:
 
         all_files = self._collect_data_files()
 
-        if not self._phase_1_global_scan(all_files): return
+        if not self._phase_1_global_scan(all_files):
+            return {"files_total": len(all_files), "files_failed": 0, "files_done": 0,
+                    "rows_inserted": 0, "rows_dropped": 0, "aborted": True}
 
         self.logger.log("=" * 60)
 
@@ -1154,21 +1192,15 @@ class ETLOrchestrator:
                             self._prepare_staging(conn, df_final, self.staging_table)
                             df_final.to_sql(self.staging_table, conn, if_exists='append', index=False, chunksize=5000)
                             # مسحة واحدة على الـstaging -> جدول مؤقت -> عد + نشر + فهرس
-                            conn.execute(text(deploy["reset"]))
-                            conn.execute(text(deploy["scan"]))
-                            conn.execute(text(deploy["flag"]))
-                            res_main = conn.execute(text(deploy["insert_main"]))
-                            batch_added = res_main.rowcount if res_main.rowcount is not None else 0
-                            if batch_added < 0:
-                                batch_added = 0
+                            # (كل جملة في استدعاء منفصل، وكلهم على نفس الاتصال)
+                            batch_added = execute_deploy(conn, deploy)
                             rows_inserted += batch_added
-                            conn.execute(text(deploy["insert_index"]))
-                            conn.execute(text(deploy["cleanup"]))
+                            self.rows_inserted_total += batch_added
                         self._log(f"    ➕ Batch processed. New unique records: {batch_added}")
                         gc.collect()
                     self._log(f"✅ Finished {fname}: {rows_inserted} new rows.")
                 except Exception as e:
-                    self._log(f"❌ Error {fname}: {e}", "ERROR")
+                    self._mark_file_failed(fname, e)
                     gc.collect()
         finally:
             self._drop_staging_table()
@@ -1176,4 +1208,19 @@ class ETLOrchestrator:
         if self.rows_dropped:
             self._log(f"⚠️ Total rows skipped (no schema match): {self.rows_dropped}", "WARNING")
 
+        if self.failed_files:
+            self._log(f"❌ Import finished with {self.failed_files} failed file(s) out of {total_files}. "
+                      f"Rows inserted: {self.rows_inserted_total}.", "ERROR")
+        else:
+            self._log(f"✅ Import finished: {total_files} file(s), {self.rows_inserted_total} new rows.")
+
         self.logger.log("\n🏁 JOB DONE.")
+
+        return {
+            "files_total": total_files,
+            "files_failed": self.failed_files,
+            "files_done": total_files - self.failed_files,
+            "rows_inserted": self.rows_inserted_total,
+            "rows_dropped": self.rows_dropped,
+            "aborted": False,
+        }

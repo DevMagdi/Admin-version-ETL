@@ -4304,6 +4304,7 @@ class FGSApp(ctk.CTk):
                     return
 
             # التشغيل حسب النوع
+            run_result = None
             if self.radio_var.get() == "Access":
                 from access_migrator import AccessToSQL
                 self.log_gui(f"🚀 Detected Access Database.")
@@ -4315,10 +4316,19 @@ class FGSApp(ctk.CTk):
                 from etl import ETLOrchestrator
                 # تمرير اليوزر والباسورد للكلاس
                 orch = ETLOrchestrator(srv, db_n, usr, pwd, path, self.log_gui)
-                orch.run()
+                run_result = orch.run()
 
             self.refresh_dashboard_data()
-            self.log_gui("✅ PROCESS COMPLETED.", "SUCCESS")
+
+            result = run_result if isinstance(run_result, dict) else {}
+            if result.get("aborted"):
+                self.log_gui("❌ PROCESS STOPPED — مفيش ملفات اتستوردت، راجع اللوج بالأعلى.", "ERROR")
+            elif result.get("files_failed"):
+                self.log_gui(
+                    f"⚠️ PROCESS FINISHED WITH ERRORS: {result['files_failed']} من "
+                    f"{result.get('files_total', 0)} ملف فشلوا. راجع اللوج بالأعلى.", "ERROR")
+            else:
+                self.log_gui("✅ PROCESS COMPLETED.", "SUCCESS")
 
         except Exception as e:
             self.log_gui(f"❌ CRITICAL ERROR: {e}", "ERROR")

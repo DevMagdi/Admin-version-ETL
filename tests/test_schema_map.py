@@ -85,9 +85,23 @@ def test_master_table_index_is_created_if_missing(tmp_path):
     make_book(tmp_path / "a.xlsx", ["CBR", "CNAME"])
     orch = make_orch(str(tmp_path))
     orch._phase_1_global_scan()
-    sql = "\n".join(orch.db.engine.conn.statements)
+    statements = orch.db.engine.conn.statements
+    sql = "\n".join(statements)
     assert "IF NOT EXISTS (SELECT 1 FROM sys.indexes" in sql
     assert "CREATE INDEX IDX_" in sql
+
+
+def test_create_table_and_create_index_are_separate_statements(tmp_path):
+    """نفس قاعدة SQL Server: مش بنخلط CREATE TABLE وCREATE INDEX في استدعاء واحد."""
+    make_book(tmp_path / "a.xlsx", ["CBR", "CNAME"])
+    orch = make_orch(str(tmp_path))
+    orch._phase_1_global_scan()
+    statements = orch.db.engine.conn.statements
+    table_stmt = [s for s in statements if "CREATE TABLE" in s]
+    index_stmt = [s for s in statements if "CREATE INDEX" in s]
+    assert len(table_stmt) == 1 and len(index_stmt) == 1
+    assert table_stmt[0] is not index_stmt[0]
+    assert "CREATE INDEX" not in table_stmt[0]
 
 
 def test_no_valid_columns_warns_and_counts_dropped_rows(tmp_path):

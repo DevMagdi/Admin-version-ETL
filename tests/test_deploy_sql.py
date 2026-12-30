@@ -19,9 +19,9 @@ def test_no_ltrim_rtrim_in_any_statement():
 
 
 def test_hash_compared_directly_against_index_and_target():
-    flag = sql()["flag"]
-    assert "ON M.SYS_HASH = B.SYS_HASH" in flag
-    assert f"ON T.SYS_HASH = B.SYS_HASH" in flag
+    statements = sql()
+    assert "ON M.SYS_HASH = B.SYS_HASH" in statements["flag_index"]
+    assert "ON T.SYS_HASH = B.SYS_HASH" in statements["flag_target"]
 
 
 def test_only_one_scan_of_staging():
@@ -55,9 +55,10 @@ def test_temp_table_is_reset_before_use_and_dropped_after():
 
 
 def test_flag_columns_are_added_with_default_zero():
-    flag = sql()["flag"]
-    assert "_SYS_IN_INDEX BIT NOT NULL DEFAULT 0" in flag
-    assert "_SYS_IN_TARGET BIT NOT NULL DEFAULT 0" in flag
+    add = sql()["add_columns"]
+    assert add.strip().startswith("ALTER TABLE #NEW_BATCH ADD")
+    assert "_SYS_IN_INDEX BIT NOT NULL DEFAULT 0" in add
+    assert "_SYS_IN_TARGET BIT NOT NULL DEFAULT 0" in add
 
 
 def test_flags_do_not_leak_into_the_inserted_column_list():
@@ -65,3 +66,16 @@ def test_flags_do_not_leak_into_the_inserted_column_list():
     for name in ("scan", "insert_main"):
         assert "_SYS_IN_INDEX" not in statements[name].split("FROM")[0] or name == "insert_main"
     assert re.search(r"INSERT INTO TBL_DATA \(\[CBR\], \[CNAME\], \[SYS_HASH\]\)", statements["insert_main"])
+
+
+def test_ddl_and_dml_are_never_in_the_same_statement():
+    """SQL Server بيكومبايل الدفعة كلها: ALTER + UPDATE مع بعض = Invalid column name."""
+    for name, statement in sql().items():
+        upper = statement.upper()
+        assert not ("ALTER TABLE" in upper and "UPDATE " in upper), name
+        assert statement.count(";") <= 1, name
+
+
+def test_no_statement_contains_two_statements():
+    for name, statement in sql().items():
+        assert len([p for p in statement.split(";") if p.strip()]) <= 1, name

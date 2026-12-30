@@ -51,15 +51,17 @@ def to_sqlite(statements):
     match = re.match(r"SELECT DISTINCT (.+?)\s+INTO #NEW_BATCH\s+FROM (\w+);", scan, re.S)
     assert match, scan
     sqls = [f"CREATE TEMP TABLE NEW_BATCH AS SELECT DISTINCT {match.group(1)} FROM {match.group(2)};"]
-    flag = statements["flag"]
-    assert "ALTER TABLE #NEW_BATCH ADD _SYS_IN_INDEX BIT NOT NULL DEFAULT 0, _SYS_IN_TARGET BIT NOT NULL DEFAULT 0;" in flag
+    assert statements["add_columns"].strip() == (
+        "ALTER TABLE #NEW_BATCH ADD _SYS_IN_INDEX BIT NOT NULL DEFAULT 0, "
+        "_SYS_IN_TARGET BIT NOT NULL DEFAULT 0;")
     sqls.append("ALTER TABLE NEW_BATCH ADD COLUMN _SYS_IN_INDEX INTEGER NOT NULL DEFAULT 0;")
     sqls.append("ALTER TABLE NEW_BATCH ADD COLUMN _SYS_IN_TARGET INTEGER NOT NULL DEFAULT 0;")
-    for col, source in (("_SYS_IN_INDEX", "SYS_MASTER_INDEX"), ("_SYS_IN_TARGET", TABLE)):
+    for key, col, source in (("flag_index", "_SYS_IN_INDEX", "SYS_MASTER_INDEX"),
+                             ("flag_target", "_SYS_IN_TARGET", TABLE)):
         pattern = re.compile(
             rf"UPDATE B SET {col} = 1\s+FROM #NEW_BATCH AS B\s+"
             rf"INNER JOIN {source} AS \w+ ON \w+\.SYS_HASH = B\.SYS_HASH;")
-        assert pattern.search(flag), (col, flag)
+        assert pattern.search(statements[key]), (col, statements[key])
         sqls.append(f"UPDATE NEW_BATCH SET {col} = 1 WHERE SYS_HASH IN (SELECT SYS_HASH FROM {source});")
     sqls.append(statements["insert_main"].replace("#NEW_BATCH", "NEW_BATCH"))
     sqls.append(statements["insert_index"].replace("#NEW_BATCH", "NEW_BATCH"))
