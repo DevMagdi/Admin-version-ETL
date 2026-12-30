@@ -1,5 +1,51 @@
 import sys
 import os
+
+
+# =========================================================
+# 🧭 أثر تشغيل (breadcrumbs) — أول حاجة بتشتغل في العملية
+# =========================================================
+# البرنامج كان بيموت من غير أي رسالة ولا لوج لما الـ exe بيتنقل، فبنكتب سطر
+# في اللوج عند كل مرحلة من مراحل الإقلاع: قبل أي import تقيل، وبعد tkinter،
+# وبعد gui، وبعد ما نافذة التطبيق تتبني. كل الكتابة جوّه try/except — لو
+# اللوج نفسه فشل، البرنامج يكمّل عادي.
+def startup_breadcrumb(stage, extra=""):
+    try:
+        import datetime
+        import getpass
+
+        try:
+            username = getpass.getuser()
+        except Exception:
+            username = os.environ.get("USERNAME", "Unknown_User")
+        username = "".join(ch if ch not in '\\/*?:"<>|' else "_" for ch in username)
+
+        base_dir = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
+        log_dir = os.path.join(base_dir, "FGS_Smart_ETL")
+        os.makedirs(log_dir, exist_ok=True)
+        line = "[START] {ts} | {stage} | {extra}".format(
+            ts=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            stage=stage,
+            extra=extra,
+        )
+        with open(os.path.join(log_dir, "FIB_ETL_logs_%s.log" % username),
+                  "a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+            handle.flush()
+    except Exception:
+        pass
+
+
+startup_breadcrumb(
+    "process start",
+    "exe=%r cwd=%r argv0=%r containing_dir=%r" % (
+        sys.executable,
+        os.getcwd(),
+        sys.argv[0] if sys.argv else None,
+        getattr(globals().get("__compiled__"), "containing_dir", None),
+    ),
+)
+
 import json
 from tkinter import messagebox
 import warnings
@@ -9,6 +55,8 @@ import tkinter as tk
 import getpass
 
 from utils import get_app_dir, resource_path
+
+startup_breadcrumb("tkinter imported")
 
 
 # =========================================================
@@ -87,6 +135,8 @@ except ImportError:
 
 warnings.filterwarnings("ignore")
 
+startup_breadcrumb("gui imported", "LicenseGuard_loaded=%r" % (LicenseGuard is not None,))
+
 if __name__ == "__main__":
 
     # 1. تجهيز بيانات الرخصة الافتراضية (غير مفعل)
@@ -138,6 +188,8 @@ if __name__ == "__main__":
     # 5. تشغيل التطبيق (سواء مفعل أو لا)
     try:
         app = FGSApp(license_data=license_data_package)
+        startup_breadcrumb("FGSApp created")
         app.mainloop()
+        startup_breadcrumb("mainloop returned")
     except Exception as e:
         messagebox.showerror("Crash", f"Application Crashed:\n{e}")
