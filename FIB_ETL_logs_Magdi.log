@@ -1,0 +1,42 @@
+
+[2026-04-08 17:39:15] [CRITICAL ERROR] App Crashed:
+Traceback (most recent call last):
+  File "C:\Users\Magdi\Music\PythonProject\main.py", line 122, in <module>
+    app.mainloop()
+  File "C:\Users\Magdi\AppData\Local\Programs\Python\Python311\Lib\site-packages\customtkinter\windows\ctk_tk.py", line 165, in mainloop
+    super().mainloop(*args, **kwargs)
+  File "C:\Users\Magdi\AppData\Local\Programs\Python\Python311\Lib\tkinter\__init__.py", line 1504, in mainloop
+    self.tk.mainloop(n)
+KeyboardInterrupt
+
+==================================================
+
+[2026-04-08 17:46:13] [CRITICAL ERROR] App Crashed:
+Traceback (most recent call last):
+  File "C:\Users\Magdi\Music\PythonProject\main.py", line 122, in <module>
+    app.mainloop()
+  File "C:\Users\Magdi\AppData\Local\Programs\Python\Python311\Lib\site-packages\customtkinter\windows\ctk_tk.py", line 165, in mainloop
+    super().mainloop(*args, **kwargs)
+  File "C:\Users\Magdi\AppData\Local\Programs\Python\Python311\Lib\tkinter\__init__.py", line 1504, in mainloop
+    self.tk.mainloop(n)
+  File "C:\Users\Magdi\AppData\Local\Programs\Python\Python311\Lib\tkinter\__init__.py", line 1962, in __call__
+    def __call__(self, *args):
+    
+KeyboardInterrupt
+
+==================================================
+
+[2026-04-08 18:06:38] [CRITICAL ERROR] App Crashed:
+Traceback (most recent call last):
+  File "C:\Users\Magdi\Music\PythonProject\main.py", line 122, in <module>
+    app.mainloop()
+  File "C:\Users\Magdi\AppData\Local\Programs\Python\Python311\Lib\site-packages\customtkinter\windows\ctk_tk.py", line 165, in mainloop
+    super().mainloop(*args, **kwargs)
+  File "C:\Users\Magdi\AppData\Local\Programs\Python\Python311\Lib\tkinter\__init__.py", line 1504, in mainloop
+    self.tk.mainloop(n)
+  File "C:\Users\Magdi\AppData\Local\Programs\Python\Python311\Lib\tkinter\__init__.py", line 1962, in __call__
+    def __call__(self, *args):
+    
+KeyboardInterrupt
+
+==================================================
