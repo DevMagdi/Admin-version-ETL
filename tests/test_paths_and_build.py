@@ -5,6 +5,7 @@
 مش بنحتاج Nuitka ولا ويندوز هنا: بنحاكي أشكال التشغيل التلاتة (تطوير،
 standalone، onefile) وبندي سكربت البناء تقرير Nuitka جاهز.
 """
+import ast
 import importlib.util
 import os
 import sys
@@ -195,3 +196,32 @@ def test_config_stays_out_of_the_exe():
     argv = build.nuitka_argv(onefile=True)
     assert not any("config.json" in flag for flag in argv)
     assert "config.json" in build.FORBIDDEN_IN_BUILD
+
+
+# =========================================================
+# main.py: نقطة دخول واحدة بس، وبعد ما الـ excepthook يتظبط
+# =========================================================
+def test_main_py_has_one_main_block_after_excepthook():
+    """
+    main.py كان فيه بلوك __main__ مكرر: التطبيق بيقفل وبيفتح تاني، والنسخة
+    التانية بتقرا config.json من جنب الـ exe بدل %LOCALAPPDATA%.
+    """
+    source = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
+    guard = 'if __name__ == "__main__":'
+    hook = "sys.excepthook = global_exception_handler"
+
+    assert source.count(guard) == 1, "main.py فيه أكتر من بلوك __main__"
+    assert source.count(hook) == 1, "main.py بيظبط sys.excepthook أكتر من مرة"
+    assert source.index(hook) < source.index(guard), "الـ excepthook لازم يتظبط قبل بلوك __main__"
+
+    tree = ast.parse(source)
+    guards = [
+        node for node in tree.body
+        if isinstance(node, ast.If) and "__main__" in ast.dump(node.test)
+    ]
+    assert len(guards) == 1, "لازم بلوك __main__ واحد على مستوى الموديول"
+
+    # مفيش تشغيل للتطبيق قبل الـ excepthook
+    before_hook = source[: source.index(hook)]
+    assert "app.mainloop()" not in before_hook
+    assert "FGSApp(" not in before_hook
