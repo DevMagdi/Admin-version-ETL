@@ -8,6 +8,8 @@ import datetime
 import tkinter as tk
 import getpass
 
+from utils import get_app_dir, resource_path
+
 
 # =========================================================
 # 🛠️ تحديد مسار إعدادات المستخدم (Citrix Ready)
@@ -27,10 +29,8 @@ def get_config_path(filename="config.json"):
 
 # (يفضل استخدام دي للملفات الثابتة فقط زي الصور)
 def get_real_path():
-    if getattr(sys, 'frozen', False) or '__compiled__' in globals():
-        return os.path.dirname(os.path.abspath(sys.argv[0]))
-    else:
-        return os.path.dirname(os.path.abspath(__file__))
+    """مجلد البرنامج (اللي فيه الـ exe) — شغال في standalone وonefile."""
+    return get_app_dir()
 
 
 REAL_PATH = get_real_path()
@@ -62,7 +62,7 @@ def global_exception_handler(exctype, value, tb):
             f.write(f"\n[{timestamp}] [CRITICAL ERROR] App Crashed:\n")
             f.write(error_msg + "\n")
             f.write("=" * 50 + "\n")
-        error_root.iconbitmap(os.path.join(REAL_PATH, "logo.ico"))
+        error_root.iconbitmap(resource_path("logo.ico"))
     except Exception as e:
         print(f"Failed to write crash log: {e}") # لطباعة الخطأ لو فشل
 

@@ -9,6 +9,99 @@ import os
 import getpass
 import re
 
+# =========================================================
+# 📦 مسارات ملفات البيانات (الشعار والخط)
+# =========================================================
+# الملفات دي بتتقرا وقت التشغيل، ومكانها مختلف في كل وضع تشغيل:
+#   - التطوير: مجلد الملفات المصدرية.
+#   - Nuitka --standalone: جنب الـ exe جوه main.dist.
+#   - Nuitka --onefile: جوه مجلد مؤقت بتفك فيه Nuitka الـ exe، مش جنب الـ exe.
+# الدالة اللي تحت هي المكان الوحيد اللي بيعرف الفرق ده.
+DATA_FILES = (
+    "logo.ico",
+    "logo.png",
+    "logo.jpeg",
+    "logo.jpg",
+    "Amiri-Regular.ttf",
+)
+
+
+def is_compiled():
+    """هل بنشتغل من جوه ملف مبني بـ Nuitka (standalone أو onefile)؟"""
+    return "__compiled__" in globals() or bool(getattr(sys, "frozen", False))
+
+
+def get_app_dir():
+    """
+    مجلد البرنامج نفسه (اللي فيه الـ exe).
+
+    - onefile: ``sys.argv[0]`` بيشاور على الملف المؤقت اللي اتفك، والمسار
+      الأصلي اللي المستخدم داس عليه بيبقى في ``__compiled__.original_argv0``.
+    - standalone: الـ exe جنبه ملفات البيانات، فمجلد ``sys.argv[0]`` صح.
+    - التطوير: مجلد الملفات المصدرية.
+    """
+    compiled = globals().get("__compiled__")
+    original = getattr(compiled, "original_argv0", None) if compiled is not None else None
+    if original:
+        return os.path.dirname(os.path.abspath(original))
+    if is_compiled():
+        return os.path.dirname(os.path.abspath(sys.argv[0]))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _resource_dirs():
+    """
+    الأماكن اللي ممكن ملفات البيانات تكون فيها، بالترتيب.
+
+    في onefile الملفات بتتفك في ``__compiled__.containing_dir`` وده مش مجلد
+    الـ exe، فبنجرّب المكانين وبناخد أول مكان فيه الملف فعلاً — من غير ما
+    نعتمد على مسار واحد بعينه.
+    """
+    dirs = []
+
+    def add(path):
+        if not path:
+            return
+        path = os.path.abspath(path)
+        if path not in dirs:
+            dirs.append(path)
+
+    compiled = globals().get("__compiled__")
+    if compiled is not None:
+        add(getattr(compiled, "containing_dir", None))
+    add(get_app_dir())
+    try:
+        add(os.path.dirname(os.path.abspath(__file__)))
+    except NameError:
+        pass
+    add(os.getcwd())
+    return dirs
+
+
+def resource_path(filename):
+    """
+    مسار ملف بيانات (شعار/خط) — أول مسار موجود فعلاً.
+
+    لو الملف مش موجود في أي مكان بنرجع أول مسار متوقع، عشان رسالة الخطأ
+    تبقى مفهومة بدل ما الكود يقع وهو بيدوّر على الملف.
+    """
+    dirs = _resource_dirs()
+    for directory in dirs:
+        candidate = os.path.join(directory, filename)
+        if os.path.isfile(candidate):
+            return candidate
+    return os.path.join(dirs[0], filename)
+
+
+def find_resource(*filenames):
+    """أول ملف موجود من الأسماء دي، أو None لو مفيش ولا واحد."""
+    for filename in filenames:
+        path = resource_path(filename)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
 def get_user_data_dir():
     """إرجاع مجلد خاص بالمستخدم الحالي لحفظ الإعدادات واللوجات (Citrix Ready)"""
     app_data_dir = os.environ.get('LOCALAPPDATA', os.path.expanduser('~'))

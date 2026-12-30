@@ -12,7 +12,7 @@ from PIL import Image
 from sqlalchemy import text
 
 from database import DatabaseEngine
-from utils import EnterpriseLogger
+from utils import EnterpriseLogger, find_resource, resource_path
 
 # محاولة استدعاء pandas لتصدير الإكسل
 try:
@@ -40,15 +40,9 @@ COLOR_TEXT_LITE = "#00FF41"  # ده كود اللون الأخضر بتاع ال
 COLOR_RED_ALERT = "#E74C3C"
 
 
-# ... (بعد الـ imports الموجودة)
-def resource_path(relative_path):
-    """ Get absolute path to resource, works for dev and for Nuitka onefile """
-    if "__compiled__" in globals():
-        # Nuitka extracts data files to the directory of the executable context
-        base_path = os.path.dirname(__file__)
-    else:
-        base_path = os.path.abspath(".")
-    return os.path.join(base_path, relative_path)
+# مسار الشعار والخط بقى من utils.resource_path — دالة واحدة شغالة في
+# التطوير وstandalone وonefile (في onefile الملفات بتتفك في مجلد مؤقت مش
+# جنب الـ exe، فمسار sys.argv[0] لوحده مش كفاية).
 
 # ✅ الاستخدام الصحيح داخل الكود:
 my_logo_path = resource_path("logo.png")
@@ -68,17 +62,6 @@ def get_config_path(filename="config.json"):
         application_path = os.path.dirname(os.path.abspath(__file__))
 
     return os.path.join(application_path, filename)
-
-
-def get_resource_path(filename):
-    """
-    دي للملفات الثابتة زي الصور (للقراءة فقط)
-    """
-    if getattr(sys, 'frozen', False):
-        base_path = sys._MEIPASS  # مسار الـ Temp بتاع PyInstaller
-    else:
-        base_path = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(base_path, filename)
 
 
 import customtkinter as ctk
@@ -1518,20 +1501,6 @@ class FGSApp(ctk.CTk):
         def safe_txt(x):
             return "" if x is None else str(x).strip()
 
-        def resource_try(*names):
-            """لجلب مسار اللوجو سواء في بيئة التطوير أو بعد الـ Build"""
-            for n in names:
-                try:
-                    if getattr(sys, 'frozen', False) or '__compiled__' in globals():
-                        p = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), n)
-                    else:
-                        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), n)
-                    if os.path.exists(p):
-                        return p
-                except Exception:
-                    pass
-            return None
-
         # ==========================================
         # 3. إعداد البيانات والتنسيقات (Data Prep)
         # ==========================================
@@ -1693,7 +1662,7 @@ class FGSApp(ctk.CTk):
             ws.write("G2", "", fmt_title)
             ws.merge_range("A3:G3", "", fmt_gold_line)
 
-            logo_path = resource_try("logo.png", "logo.jpeg", "logo.jpg")
+            logo_path = find_resource("logo.png", "logo.jpeg", "logo.jpg")
             if logo_path:
                 ws.insert_image("G1", logo_path, {
                     "x_scale": 0.14, "y_scale": 0.14,
@@ -2132,20 +2101,6 @@ class FGSApp(ctk.CTk):
         OPEN_BG = colors.HexColor("#FFF1D6")
         CLOSE_BG = colors.HexColor("#FFF5DB")
 
-        def resource_path(relative_path):
-            import sys
-            try:
-                base_path = sys._MEIPASS
-            except Exception:
-                base_path = os.path.abspath(".")
-            return os.path.join(base_path, relative_path)
-
-        def resource_try(*names):
-            for n in names:
-                p = resource_path(n)
-                if p and os.path.exists(p): return p
-            return None
-
         def money_to_float(s):
             if not s: return 0.0
             s = str(s).replace(",", "").replace(" ", "")
@@ -2189,7 +2144,7 @@ class FGSApp(ctk.CTk):
         printed_at = datetime.now().strftime("%Y-%m-%d %H:%M")
 
         try:
-            font_path = resource_try("Amiri-Regular.ttf")
+            font_path = find_resource("Amiri-Regular.ttf")
             if not font_path:
                 messagebox.showerror("خطأ", "ملف الخط Amiri-Regular.ttf غير موجود.")
                 return
@@ -2213,7 +2168,7 @@ class FGSApp(ctk.CTk):
                                     bottomMargin=14 * mm)
 
             logo_img = None
-            logo_path = resource_try("logo.png", "logo.jpg", "faisal_logo.png", "faisal_logo.jpg")
+            logo_path = find_resource("logo.png", "logo.jpg", "faisal_logo.png", "faisal_logo.jpg")
             if logo_path:
                 try:
                     logo_img = ImageReader(logo_path)
@@ -3295,16 +3250,6 @@ class FGSApp(ctk.CTk):
         OPEN_BG = colors.HexColor("#FFF1D6")
         CLOSE_BG = colors.HexColor("#FFF5DB")
 
-        def resource_try(*names):
-            for n in names:
-                try:
-                    p = resource_path(n)
-                    if p and os.path.exists(p):
-                        return p
-                except Exception:
-                    pass
-            return None
-
         def money_to_float(s):
             if s is None:
                 return 0.0
@@ -3396,7 +3341,7 @@ class FGSApp(ctk.CTk):
 
         try:
             # ===== register Arabic font =====
-            font_path = resource_try("Amiri-Regular.ttf")
+            font_path = find_resource("Amiri-Regular.ttf")
             if not font_path:
                 messagebox.showerror("خطأ", "ملف الخط Amiri-Regular.ttf غير موجود جنب gui.py")
                 return
@@ -3458,8 +3403,8 @@ class FGSApp(ctk.CTk):
             )
 
             # ===== Logo =====
-            logo_png = resource_try("logo.png", "faisal_logo.png")
-            logo_jpg = resource_try("logo.jpeg", "logo.jpg", "faisal_logo.jpeg", "faisal_logo.jpg")
+            logo_png = find_resource("logo.png", "faisal_logo.png")
+            logo_jpg = find_resource("logo.jpeg", "logo.jpg", "faisal_logo.jpeg", "faisal_logo.jpg")
 
             logo_path = None
             if logo_png:
@@ -3729,22 +3674,6 @@ class FGSApp(ctk.CTk):
         def safe_txt(x):
             return "" if x is None else str(x)
 
-        def resource_try(*names):
-            for n in names:
-                try:
-                    p = None
-                    try:
-                        p = resource_path(n)  # type: ignore
-                    except:
-                        p = None
-                    if not p:
-                        p = os.path.join(os.getcwd(), n)
-                    if p and os.path.exists(p):
-                        return p
-                except:
-                    pass
-            return None
-
         try:
             import xlsxwriter
 
@@ -3913,7 +3842,7 @@ class FGSApp(ctk.CTk):
             ws.merge_range("F1:F2", "", fmt_title)
             ws.merge_range("A3:F3", "", fmt_gold_line)
 
-            logo_path = resource_try("logo.png", "logo.png")
+            logo_path = find_resource("logo.png", "logo.png")
             if logo_path:
                 ws.insert_image("F1", logo_path, {
                     "x_scale": 0.14, "y_scale": 0.14,
@@ -4130,15 +4059,6 @@ class FGSApp(ctk.CTk):
         if weight not in ("normal", "bold", "italic"):
             weight = "normal"
         return ("Segoe UI", int(size), weight)
-
-    def resource_path(relative_path: str) -> str:
-        # PyInstaller support
-        base_path = getattr(sys, "_MEIPASS", None)
-        if base_path:
-            return os.path.join(base_path, relative_path)
-
-        # normal python run: directory of this file (NOT working dir)
-        return os.path.join(os.path.dirname(os.path.abspath(__file__)), relative_path)
 
     def create_stat_card(self, parent, title, val):
         f = ctk.CTkFrame(parent, fg_color=COLOR_WHITE, height=100)
