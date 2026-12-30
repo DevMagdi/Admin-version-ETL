@@ -1,6 +1,6 @@
 main.dist/
 FGS_Release/
-build/
+*.build/
 *.exe
 *.dist/
 __pycache__/

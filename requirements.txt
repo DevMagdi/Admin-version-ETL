@@ -5,4 +5,10 @@ openpyxl
 python-calamine
 python-dotenv
 Pillow
-bidi
+python-bidi
+reportlab
+arabic_reshaper
+tksheet
+xlsxwriter
+xlrd
+customtkinter
