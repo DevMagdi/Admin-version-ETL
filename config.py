@@ -28,3 +28,6 @@ class SystemConfig:
     # True = سرعة قصوى (بدون فحص تكرار وبدون فهارس) -> يستخدم لأول مرة فقط
     # False = الوضع الطبيعي (أمان وفهارس) -> يستخدم للشغل اليومي
     IS_INITIAL_LOAD_MODE = True
+
+    # قراءة الشيتات الإضافية في ملفات الإكسل: False = الشيت الأول بس (الافتراضي)
+    READ_EXTRA_SHEETS = os.getenv("READ_EXTRA_SHEETS", "0") == "1"
